@@ -47,7 +47,7 @@ private let minFitPixels = 8
 private let minLinePixels = 25
 private let armStart: Float = 4
 private let armSteps = 24
-private let minArmSteps = 16
+private let minArmShare: Float = 2.0 / 3
 /// cos 25°: lines closer in direction than that do not make a corner.
 private let maxCrossingCosine: Float = 0.9063078
 /// Normal of every angle bin.
@@ -227,12 +227,14 @@ private func leastSquares(_ members: [Int], _ pixels: [EdgePixel]) -> Line2 {
 func arms(of line: FoundLine, at p: SIMD2<Float>) -> [SIMD2<Float>] {
     let along = SIMD2(-line.line.normal.y, line.line.normal.x)
     return [along, -along].filter { direction in
+        // One edge pixel per pixel of the dominant axis: a diagonal cannot fill every step.
+        let offered = Float(armSteps) * max(abs(direction.x), abs(direction.y))
         var covered: UInt32 = 0
         for point in line.points {
             let step = dot(point - p, direction) - armStart
             if step >= 0, step < Float(armSteps) { covered |= 1 << Int(step) }
         }
-        return covered.nonzeroBitCount >= minArmSteps
+        return Float(covered.nonzeroBitCount) >= minArmShare * offered
     }
 }
 
