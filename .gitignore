@@ -3,3 +3,4 @@ xtool/
 .DS_Store
 *.ipa
 .swiftpm/
+.bsp/
