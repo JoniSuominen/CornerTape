@@ -180,6 +180,8 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         model.forgetMarker()
         forgetMarker()
         receive(nil, blocked: model.a != nil ? .relocalizing : .tracking, at: frameTime)
+        // Redraw now: rendering may pause, and old lines must not be there on return.
+        tick(dt: 0)
     }
 
     // MARK: Buttons
