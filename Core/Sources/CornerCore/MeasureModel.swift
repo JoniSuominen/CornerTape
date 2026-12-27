@@ -138,6 +138,12 @@ public struct MeasureModel {
         forgetMarker()
     }
 
+    /// Drops the shown point at once, keeping the measurement: + waits for fresh frames to agree.
+    public mutating func forgetMarker() {
+        shown = nil
+        stabilizer.reset()
+    }
+
     /// Follows the room's anchors; a finished length stays as measured.
     public mutating func moveAnchors(a: SIMD3<Float>?, b: SIMD3<Float>?) {
         if self.a != nil, let a { self.a = a }
@@ -160,11 +166,6 @@ public struct MeasureModel {
     private func resting(_ raw: Float) -> Float {
         guard let lastLive, abs(raw - lastLive) < lengthRest else { return raw }
         return lastLive
-    }
-
-    private mutating func forgetMarker() {
-        shown = nil
-        stabilizer.reset()
     }
 
     private mutating func updateMarker(_ steady: RoomPoint?, at time: Double) {

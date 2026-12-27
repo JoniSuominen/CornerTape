@@ -186,6 +186,15 @@ import Testing
             #expect(m.canAdd && m.add(at: .zero) == nil && m.a == nil)
         }
     }
+    @Test func forgettingTheMarkerKeepsTheMeasurement() {
+        var m = MeasureModel()
+        hold(&m, point(.corner, x: 0), from: 0)
+        _ = m.add(at: .zero)
+        m.forgetMarker()
+        #expect(!m.canAdd && m.shown == nil && m.a == .zero)
+        _ = m.update(point(.corner, x: 0), blocked: nil, at: 0.5)
+        #expect(!m.canAdd)
+    }
     @Test func anchorsMoveOnlyExistingPoints() {
         var m = MeasureModel()
         m.moveAnchors(a: .zero, b: .zero)

@@ -35,6 +35,8 @@ extension UIState {
 }
 
 private let snapInterval = 1.0 / 15
+/// Frame timestamps jitter; without this the fourth frame at 60 fps is sometimes too early.
+private let snapTolerance = 0.005
 private let hintDoneKey = "hintDone"
 
 /// Runs the AR session, feeds Core with snaps and hands the screen what Core says.
@@ -120,6 +122,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         updatePhase()
         publish()
         runSession(options: [.resetTracking, .removeExistingAnchors])
+        UIApplication.shared.isIdleTimerDisabled = true
     }
 
     private func runSession(options: ARSession.RunOptions = []) {
@@ -166,12 +169,16 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         generation += 1
         trackingNormal = false
         show(loupe: nil)
+        UIApplication.shared.isIdleTimerDisabled = false
         updatePhase()
     }
 
     private func interrupt() {
         generation += 1
         trackingNormal = false
+        // No frames arrive to time the marker out, so drop it now.
+        model.forgetMarker()
+        forgetMarker()
         receive(nil, blocked: model.a != nil ? .relocalizing : .tracking, at: frameTime)
     }
 
@@ -266,7 +273,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         let state = frame.camera.trackingState
         if case .normal = state { trackingNormal = true } else { trackingNormal = false }
         frameTime = frame.timestamp
-        guard frame.timestamp - lastSnap >= snapInterval else { return }
+        guard frame.timestamp - lastSnap >= snapInterval - snapTolerance else { return }
 
         let reason: Blocked
         switch state {
@@ -411,8 +418,9 @@ private func loupeImage(_ source: LoupeSource) -> CGImage? {
     let image = CIImage(cvPixelBuffer: source.image)
     let size = image.extent.size
     // Core Image counts y from the bottom.
-    let x = CGFloat(source.pixel.x) - loupeSide / 2
-    let y = size.height - CGFloat(source.pixel.y) - loupeSide / 2
+    // Whole pixels, or the crop grows to 65 with soft edges.
+    let x = (CGFloat(source.pixel.x) - loupeSide / 2).rounded()
+    let y = (size.height - CGFloat(source.pixel.y) - loupeSide / 2).rounded()
     let crop = CGRect(x: min(max(x, 0), size.width - loupeSide), y: min(max(y, 0), size.height - loupeSide),
                       width: loupeSide, height: loupeSide)
     let upright = image.cropped(to: crop).oriented(.right)
