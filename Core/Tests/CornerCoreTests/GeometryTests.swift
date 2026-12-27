@@ -26,6 +26,11 @@ func near(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ tolerance: Float = 1e-4) -> Bo
         #expect(length(p - SIMD2(3, 4)) < 1e-4)
         #expect(intersect(Line2(normal: SIMD2(1, 0), offset: 3), Line2(normal: SIMD2(1, 0), offset: 5)) == nil)
     }
+    @Test func obliqueLinesCross() throws {
+        let h = Float(0.5).squareRoot()
+        let sum = Line2(normal: SIMD2(h, h), offset: 3 * h), difference = Line2(normal: SIMD2(h, -h), offset: h)
+        #expect(length(try #require(intersect(sum, difference)) - SIMD2(2, 1)) < 1e-4)
+    }
     @Test func rayHitsPlane() throws {
         let wall = Plane(normal: SIMD3(0, 0, 1), offset: -2)
         #expect(near(try #require(hit(ray: SIMD3(0, 0, -1), wall)), SIMD3(0, 0, -2)))

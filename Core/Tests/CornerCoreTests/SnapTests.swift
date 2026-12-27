@@ -42,12 +42,24 @@ import Testing
     /// The floor/wall line runs into the crate's outline: a crossing in the image, not a corner.
     @Test func backgroundLineMeetingTheOutlineIsNoCorner() {
         let junction = V3(-0.2, 0.6364, 0)
+        var found = 0
         for seed in seeds {
             guard let c = aim(crate, crateCam, at: junction, seed: seed) else { continue }
+            found += 1
             #expect(c.kind != .corner)
             let p = crateCam.eye + crateCam.toWorld(c.position)
             let onCrate = V3(min(max(p.x, -0.2), 0.2), min(max(p.y, 0.4), 0.8), min(max(p.z, -0.3), 0))
             #expect(near(p, onCrate, 0.012))
+        }
+        #expect(found > 0)
+    }
+    @Test func insideCornerOfARoom() throws {
+        let side = Quad(o: V3(1, 0, -1), u: V3(0, 0, 3), v: V3(0, 3, 0), gray: 40), p = V3(1, 0, -1)
+        let cam = Cam(eye: V3(0, 1.2, 0.5), target: p, rollDeg: 90)
+        for seed in seeds {
+            let c = try #require(aim([ground, wall, side], cam, at: p, seed: seed))
+            #expect(c.kind == .corner)
+            #expect(near(c.position, cam.toCamera(p), 0.015))
         }
     }
     @Test func middleOfAFace() throws {

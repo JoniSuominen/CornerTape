@@ -30,6 +30,14 @@ func point(_ kind: SnapKind, x: Float, axis: V3 = .zero) -> RoomPoint { RoomPoin
             if i >= 2 { #expect(r?.position.x == Float(i) * 0.1) }
         }
     }
+    @Test func edgeAxisMayFlipEveryFrame() {
+        var s = Stabilizer()
+        for i in 0..<10 {
+            let x = Float(i) * 0.1
+            let r = s.add(point(.edge, x: x, axis: V3(i % 2 == 0 ? 1 : -1, 0, 0)))
+            #expect(r?.position == (i < 2 ? nil : V3(x, 0, -2)))
+        }
+    }
     @Test func follows() {
         let surface = point(.surface, x: 0, axis: V3(0, 0, 1)), edge = point(.edge, x: 0, axis: V3(1, 0, 0))
         #expect(near(follow(surface, eye: .zero, ray: V3(0.02, 0, -1)), V3(0.04, 0, -2)))
