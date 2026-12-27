@@ -34,10 +34,17 @@ extension UIState {
     }
 }
 
+/// The length as VoiceOver should say it.
+func spokenLength(_ metres: Float) -> String {
+    centimetres(metres).replacingOccurrences(of: " cm", with: " centimetres")
+}
+
 private let snapInterval = 1.0 / 15
 /// Frame timestamps jitter; without this the fourth frame at 60 fps is sometimes too early.
 private let snapTolerance = 0.005
 private let hintDoneKey = "hintDone"
+/// A message that comes back sooner than this is not read out again.
+private let repeatQuiet = 5.0
 
 /// Runs the AR session, feeds Core with snaps and hands the screen what Core says.
 /// Everything here runs on the main thread except `run(_:)`.
@@ -56,6 +63,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
     private let lidar = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
     private var camera: CameraAccess
     private var failed = false
+    private var lastSpoken: (message: String, time: Double)?
 
     private var trackingNormal = false
     private var frameTime = 0.0
@@ -195,6 +203,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
             show(loupe: nil)
         }
         play(feedback)
+        announce(feedback)
         publish()
     }
 
@@ -247,7 +256,28 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
 
     private func publish() {
         let next = UIState(model)
-        if next != ui { ui = next }
+        guard next != ui else { return }
+        if let message = next.message, message != ui.message { speakOnce(message) }
+        ui = next
+    }
+
+    private func speakOnce(_ message: String) {
+        // The hint comes and goes with the point; do not repeat it each time.
+        if let lastSpoken, lastSpoken.message == message, frameTime - lastSpoken.time < repeatQuiet { return }
+        lastSpoken = (message, frameTime)
+        speak(message)
+    }
+
+    private func announce(_ feedback: Feedback) {
+        switch feedback {
+        case .place: speak("First point set")
+        case .finish: if let length = model.finalLength { speak(spokenLength(length)) }
+        case .snap: break
+        }
+    }
+
+    private func speak(_ text: String) {
+        AccessibilityNotification.Announcement(text).post()
     }
 
     /// Leaves an empty loupe alone, so SwiftUI is not told of a change at every snap.
@@ -429,29 +459,4 @@ private func loupeImage(_ source: LoupeSource) -> CGImage? {
     // Render now: a deferred image would hold on to the camera buffer.
     return loupeContext.createCGImage(upright, from: upright.extent, format: .BGRA8,
                                       colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false)
-}
-
-// MARK: - Temporary screen
-
-private struct CameraView: UIViewRepresentable {
-    let arView: ARView
-
-    func makeUIView(context: Context) -> ARView { arView }
-    func updateUIView(_ uiView: ARView, context: Context) {}
-}
-
-struct TemporaryScreen: View {
-    @StateObject private var controller = ARController()
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            CameraView(arView: controller.arView)
-                .ignoresSafeArea()
-            Button("+") { controller.add() }
-                .font(.largeTitle)
-                .buttonStyle(.borderedProminent)
-                .padding()
-        }
-        .task { await controller.start() }
-    }
 }

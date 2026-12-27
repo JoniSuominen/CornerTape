@@ -4,7 +4,7 @@ import SwiftUI
 struct CornerTapeApp: App {
     var body: some Scene {
         WindowGroup {
-            TemporaryScreen()
+            MeasureScreen()
         }
     }
 }
