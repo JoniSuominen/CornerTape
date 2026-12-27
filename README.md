@@ -12,7 +12,7 @@ Needs an iPhone with LiDAR (Pro models, 12 Pro or later) and iOS 17.
 
 ## Build
 
-Needs WSL or Linux with Swift 6.4 and xtool. Run these from the repo root:
+Needs WSL or Linux with Swift 6.4, rsync and xtool. Set xtool up first (`xtool setup`). Run these from the repo root:
 
 - `bash run.sh test`: runs the Core tests
 - `bash run.sh build`: builds the app
@@ -20,7 +20,7 @@ Needs WSL or Linux with Swift 6.4 and xtool. Run these from the repo root:
 
 ## Limits
 
-- Points are read up to about 4.5 m from the phone. Farther, the app asks you to come closer.
+- Points are read up to about 5 m from the phone. Farther, the app asks you to come closer.
 - Steps thinner than about 2 cm (paper, thin frames) do not snap.
 - Glass, mirrors and very dark surfaces may not measure.
 

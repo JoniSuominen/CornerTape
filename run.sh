@@ -4,7 +4,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$HOME/.cache/cornertape"
 mkdir -p "$work"
-# Build on the Linux disk: much faster than /mnt/d.
+# Build on the Linux disk: much faster than a Windows drive.
 rsync -a --delete --exclude .git --exclude .build --exclude xtool --exclude docs "$here/" "$work/"
 case "${1:-}" in
   test) shift; cd "$work/Core"; swift test "$@" ;;

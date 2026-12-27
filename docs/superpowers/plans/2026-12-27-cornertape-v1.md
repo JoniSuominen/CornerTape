@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- All code and docs live in this repository. Share no code with any other project and add no path dependency on one.
+- All code and docs live in this repo. Write nothing outside it, share no code with other projects and add no path dependency on one.
 - `docs/tap-to-distance.html` belongs to someone else. Do not edit, stage or delete it. Stage files by name; never `git add -A` or `git add .`.
 - Work on branch `v1`. Do not push. The repo-local git identity is already set; never change it, and never write a personal email address anywhere.
 - Every commit message ends with a blank line and `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
@@ -26,11 +26,11 @@
 
 ## Commands
 
-From Git Bash on Windows (first test build about 40 s, tests about 35 s):
+From Git Bash on Windows, in the repo root (first test build about 40 s, tests about 35 s):
 
-- Test: `wsl -e bash -lc 'bash /mnt/d/code/CornerTape/run.sh test'`
-- One suite: `wsl -e bash -lc 'bash /mnt/d/code/CornerTape/run.sh test --filter PlaneFitTests'`
-- Build the app: `wsl -e bash -lc 'bash /mnt/d/code/CornerTape/run.sh build'`, passes when it prints `Wrote to ... CornerTape.app`.
+- Test: `wsl -e bash -lc 'bash run.sh test'`
+- One suite: `wsl -e bash -lc 'bash run.sh test --filter PlaneFitTests'`
+- Build the app: `wsl -e bash -lc 'bash run.sh build'`, passes when it prints `Wrote to ... CornerTape.app`.
 
 There is no Mac and no simulator. **Agents never run `run.sh install`, `xtool dev run` or `xtool devices`**: without an iPhone they wait forever.
 
@@ -99,7 +99,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$HOME/.cache/cornertape"
 mkdir -p "$work"
-# Build on the Linux disk: much faster than /mnt/d.
+# Build on the Linux disk: much faster than a Windows drive.
 rsync -a --delete --exclude .git --exclude .build --exclude xtool --exclude docs "$here/" "$work/"
 case "${1:-}" in
   test) shift; cd "$work/Core"; swift test "$@" ;;
