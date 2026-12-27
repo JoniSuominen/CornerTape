@@ -42,6 +42,9 @@ private let minSupport = 3
 private let reliefAlong: ClosedRange<Float> = 1...8
 private let reliefAside: ClosedRange<Float> = 2...7
 private let minReliefSamples = 8
+private let borderAlong: ClosedRange<Float> = 2...8
+private let borderAside: Float = 4
+private let minBorderSamples = 4
 private let farLimit: Float = 4.5
 
 /// The corner, edge or surface point for the aim at the centre of `gray`, or nil
@@ -228,6 +231,20 @@ private struct Scene {
         }
     }
 
+    /// Whether the chosen plane lies beside an arm of the line. A background line ending
+    /// at an object's outline does not, so that junction is no corner.
+    private func borders(_ line: FoundLine, at p: SIMD2<Float>, _ found: Located) -> Bool {
+        let centre = toDepth(p)
+        let near = samples(within: length(SIMD2(borderAlong.upperBound, borderAside)), of: centre)
+        return arms(of: line, at: p).contains { arm in
+            near.filter { i in
+                let r = depth.center(i) - centre
+                return owner[i] == found.plane && borderAlong.contains(dot(r, arm))
+                    && abs(dot(r, SIMD2(-arm.y, arm.x))) <= borderAside
+            }.count >= minBorderSamples
+        }
+    }
+
     // MARK: Corner and edge
 
     func corner(near aim: SIMD2<Float>, _ lines: [FoundLine]) -> Candidate? {
@@ -238,6 +255,7 @@ private struct Scene {
             let pair = [lines[crossing.first], lines[crossing.second]]
             let others = lines.indices.filter { $0 != crossing.first && $0 != crossing.second }.map { lines[$0].line }
             guard let found = locate(crossing.pixel, bounds: pair.map { $0.line }, others: others),
+                  pair.allSatisfy({ borders($0, at: crossing.pixel, found) }),
                   pair.allSatisfy({ line in
                       arms(of: line, at: crossing.pixel).contains { hasRelief(at: crossing.pixel, arm: $0, found) }
                   }) else { continue }
