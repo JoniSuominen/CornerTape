@@ -13,7 +13,7 @@ struct Scene3D {
     var kind: SnapKind?
     var length: Float?
     var finished: Bool
-    /// False unless tracking is normal: room positions cannot be drawn then.
+    /// False when room positions cannot be drawn: tracking is relocalizing or has been lost for some frames.
     var trusted: Bool
 }
 
@@ -23,6 +23,7 @@ struct UIState: Equatable {
     var kind: SnapKind?
     var message: String?
     var addLabel, undoLabel: String
+    var startsOver: Bool
     var finalLength: Float?
 }
 
@@ -30,7 +31,7 @@ extension UIState {
     init(_ model: MeasureModel) {
         self.init(canAdd: model.canAdd, canUndo: model.canUndo, snapOn: model.snapOn, finished: model.b != nil,
                   kind: model.shown?.kind, message: model.message, addLabel: model.addLabel,
-                  undoLabel: model.undoLabel, finalLength: model.finalLength)
+                  undoLabel: model.undoLabel, startsOver: model.startsOver, finalLength: model.finalLength)
     }
 }
 
@@ -45,6 +46,8 @@ private let snapTolerance = 0.005
 private let hintDoneKey = "hintDone"
 /// A message that comes back sooner than this is not read out again.
 private let repeatQuiet = 5.0
+/// Frames in a row without normal tracking before the overlay is blanked; fewer would make it flash.
+private let lostLimit = 3
 
 /// Runs the AR session, feeds Core with snaps and hands the screen what Core says.
 /// Everything here runs on the main thread except `run(_:)`.
@@ -63,9 +66,11 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
     private let lidar = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
     private var camera: CameraAccess
     private var failed = false
-    private var lastSpoken: (message: String, time: Double)?
+    /// When each message was last read out.
+    private var spoken: [String: Double] = [:]
 
     private var trackingNormal = false
+    private var lostFrames = lostLimit
     private var frameTime = 0.0
     private var lastSnap = 0.0
     private let snapQueue = DispatchQueue(label: "cornertape.snap", qos: .userInitiated, autoreleaseFrequency: .workItem)
@@ -126,6 +131,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         (anchorA, anchorB) = (nil, nil)
         forgetMarker()
         trackingNormal = false
+        lostFrames = lostLimit
         failed = false
         updatePhase()
         publish()
@@ -160,7 +166,9 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     nonisolated func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool {
-        MainActor.assumeIsolated { model.a != nil }
+        // Apple does not say which thread asks, so do not assume the main one.
+        let ask = { MainActor.assumeIsolated { self.model.a != nil } }
+        return Thread.isMainThread ? ask() : DispatchQueue.main.sync(execute: ask)
     }
 
     /// No handler for the end of an interruption: the session resumes and frames flow again.
@@ -176,6 +184,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         }
         generation += 1
         trackingNormal = false
+        lostFrames = lostLimit
         show(loupe: nil)
         UIApplication.shared.isIdleTimerDisabled = false
         updatePhase()
@@ -184,6 +193,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
     private func interrupt() {
         generation += 1
         trackingNormal = false
+        lostFrames = lostLimit
         // No frames arrive to time the marker out, so drop it now.
         model.forgetMarker()
         forgetMarker()
@@ -200,7 +210,6 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         place(at: target, startsMeasurement: feedback == .place)
         if feedback == .finish {
             UserDefaults.standard.set(true, forKey: hintDoneKey)
-            show(loupe: nil)
         }
         play(feedback)
         announce(feedback)
@@ -262,22 +271,26 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     private func speakOnce(_ message: String) {
-        // The hint comes and goes with the point; do not repeat it each time.
-        if let lastSpoken, lastSpoken.message == message, frameTime - lastSpoken.time < repeatQuiet { return }
-        lastSpoken = (message, frameTime)
+        // Messages come and go with the point, sometimes two in turn; do not repeat them each time.
+        if let time = spoken[message], frameTime - time < repeatQuiet { return }
+        spoken[message] = frameTime
         speak(message)
     }
 
     private func announce(_ feedback: Feedback) {
         switch feedback {
-        case .place: speak("First point set")
-        case .finish: if let length = model.finalLength { speak(spokenLength(length)) }
+        case .place: speak("First point set", priority: .high)
+        case .finish: if let length = model.finalLength { speak(spokenLength(length), priority: .high) }
         case .snap: break
         }
     }
 
-    private func speak(_ text: String) {
-        AccessibilityNotification.Announcement(text).post()
+    /// High priority keeps VoiceOver reading the button's new label from cutting it off.
+    private func speak(_ text: String,
+                       priority: AttributeScopes.AccessibilityAttributes.AnnouncementPriorityAttribute.AnnouncementPriority = .default) {
+        var announcement = AttributedString(text)
+        announcement.accessibilitySpeechAnnouncementPriority = priority
+        AccessibilityNotification.Announcement(announcement).post()
     }
 
     /// Leaves an empty loupe alone, so SwiftUI is not told of a change at every snap.
@@ -304,6 +317,12 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
     private func take(_ frame: ARFrame) {
         let state = frame.camera.trackingState
         if case .normal = state { trackingNormal = true } else { trackingNormal = false }
+        switch state {
+        case .normal: lostFrames = 0
+        // The room frame may be wrong while relocalizing: blank at once.
+        case .limited(.relocalizing): lostFrames = lostLimit
+        default: lostFrames += 1
+        }
         frameTime = frame.timestamp
         guard frame.timestamp - lastSnap >= snapInterval - snapTolerance else { return }
 
@@ -344,7 +363,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
         // A late result must not overwrite the reason tracking was lost.
         guard result.generation == generation, trackingNormal else { return }
         receive(result.point, blocked: result.blocked, at: result.time)
-        show(loupe: model.shown != nil && model.b == nil ? result.loupe : nil)
+        show(loupe: model.shown != nil ? result.loupe : nil)
     }
 
     private func receive(_ point: RoomPoint?, blocked: Blocked?, at time: Double) {
@@ -355,7 +374,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
 
     /// Where the shown point is in this frame's image, or nil when no loupe is wanted.
     private func loupeSource(_ frame: ARFrame) -> LoupeSource? {
-        guard let shown = model.shown, model.b == nil else { return nil }
+        guard let shown = model.shown else { return nil }
         let inCamera = transformed(frame.camera.transform.inverse, shown.position, w: 1)
         guard let pixel = project(inCamera, FrameReader.intrinsics(frame.camera)) else { return nil }
         return LoupeSource(image: frame.capturedImage, pixel: pixel)
@@ -384,7 +403,7 @@ final class ARController: NSObject, ObservableObject, ARSessionDelegate {
                                   size: SIMD2(Float(size.width), Float(size.height)))
         let length = model.liveLength(to: target)
         onFrame?(Scene3D(projector: projector, a: model.a, b: model.b, marker: marker, kind: model.shown?.kind,
-                         length: length, finished: model.b != nil, trusted: trackingNormal))
+                         length: length, finished: model.b != nil, trusted: lostFrames < lostLimit))
         publish()
     }
 

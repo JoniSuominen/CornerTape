@@ -18,10 +18,13 @@ struct CameraView: UIViewRepresentable {
     let controller: ARController
     var loupeShown: Bool
     var controlsHeight: CGFloat
+    /// Where the label of a finished length is drawn, or nil when there is none.
+    let resultMoved: (CGRect?) -> Void
 
     func makeUIView(context: Context) -> CameraContainer {
         let container = CameraContainer(arView: controller.arView)
         controller.onFrame = { [weak overlay = container.overlay] in overlay?.draw($0) }
+        container.overlay.resultMoved = resultMoved
         return container
     }
 
@@ -53,6 +56,8 @@ final class OverlayView: UIView {
     var loupeShown = false
     /// A tall message at large text sizes pushes the label further up.
     var controlsHeight: CGFloat = 0
+    var resultMoved: ((CGRect?) -> Void)?
+    private var reportedResult: CGRect?
 
     private let line = Mark(color: .white, width: 3, cap: .round)
     private let tether = Mark(color: .systemYellow, width: 1.5, cap: .round)
@@ -66,7 +71,7 @@ final class OverlayView: UIView {
     private let label = UILabel()
     private var labelLength: Float?
     private var labelSize: CGSize?
-    private var labelPosition: SIMD2<Float>?
+    private var labelSpotNow: LabelSpot?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -120,6 +125,7 @@ final class OverlayView: UIView {
             dotB.move(to: onScreen(scene.b))
             drawMarker(at: marker, kind: scene.kind)
             drawLength(scene, line: segment, marker: marker)
+            reportResult(scene.finished && !label.isHidden ? label.frame : nil)
         }
     }
 
@@ -142,7 +148,7 @@ final class OverlayView: UIView {
     private func drawLength(_ scene: Scene3D, line: (SIMD2<Float>, SIMD2<Float>)?, marker: CGPoint?) {
         guard let length = scene.length, scene.trusted || scene.finished else {
             label.isHidden = true
-            labelPosition = nil
+            labelSpotNow = nil
             return
         }
         // Text is formatted and measured only when it changes, not every frame.
@@ -152,13 +158,22 @@ final class OverlayView: UIView {
             labelSize = nil
         }
         let size = labelSize ?? measureLabel()
-        let wanted = labelCenter(line: line, size: SIMD2(Float(size.width), Float(size.height)),
-                                 safe: labelArea(), obstacles: obstacles(marker: marker))
+        var spot = labelSpot(line: line, size: SIMD2(Float(size.width), Float(size.height)),
+                             safe: labelArea(), obstacles: obstacles(marker: marker), previous: labelSpotNow)
         // Small moves would make the label shimmer.
-        let position = labelPosition.flatMap { simd_distance($0, wanted) > 2 ? nil : $0 } ?? wanted
-        labelPosition = position
-        label.center = point(position)
+        if let old = labelSpotNow, simd_distance(old.center, spot.center) <= 2 { spot.center = old.center }
+        labelSpotNow = spot
+        label.center = point(spot.center)
         label.isHidden = false
+    }
+
+    /// Reports only real moves, so SwiftUI is not told of a change at every frame.
+    private func reportResult(_ frame: CGRect?) {
+        if let frame, let old = reportedResult, frame.size == old.size,
+           hypot(frame.minX - old.minX, frame.minY - old.minY) <= 8 { return }
+        guard frame != reportedResult else { return }
+        reportedResult = frame
+        resultMoved?(frame)
     }
 
     private func measureLabel() -> CGSize {

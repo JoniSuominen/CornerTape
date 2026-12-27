@@ -6,6 +6,7 @@ struct MeasureScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     @State private var controlsHeight: CGFloat = 0
+    @State private var resultFrame: CGRect?
 
     var body: some View {
         ZStack { content }
@@ -44,7 +45,8 @@ struct MeasureScreen: View {
 
     private var measuring: some View {
         ZStack {
-            CameraView(controller: controller, loupeShown: controller.loupe != nil, controlsHeight: controlsHeight)
+            CameraView(controller: controller, loupeShown: controller.loupe != nil, controlsHeight: controlsHeight,
+                       resultMoved: { resultFrame = $0 })
                 .ignoresSafeArea()
             if let loupe = controller.loupe {
                 Loupe(image: loupe)
@@ -52,8 +54,8 @@ struct MeasureScreen: View {
                     .padding(.trailing, Layout.side)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
-            if let length = controller.ui.finalLength {
-                spokenResult(length)
+            if let length = controller.ui.finalLength, let resultFrame {
+                spokenResult(length, over: resultFrame)
             }
             controls
                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -71,17 +73,18 @@ struct MeasureScreen: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { controlsHeight = $0 }
     }
 
-    /// The drawn label is hidden from VoiceOver; this stands where it rests.
-    private func spokenResult(_ length: Float) -> some View {
+    /// VoiceOver does not see the overlay, and Apple does not promise it would reach a label in a view
+    /// that takes no touches, so this clear element lies over the drawn one.
+    private func spokenResult(_ length: Float, over frame: CGRect) -> some View {
         Color.clear
-            .frame(width: 160, height: 44)
+            .frame(width: frame.width, height: frame.height)
             .accessibilityElement()
             .accessibilityLabel("Distance, \(spokenLength(length))")
             .accessibilityAddTraits(.isStaticText)
             .allowsHitTesting(false)
-            .padding(.top, Layout.belowTop)
-            .padding(.leading, Layout.side)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The overlay's coordinates are the whole screen's.
+            .position(x: frame.midX, y: frame.midY)
+            .ignoresSafeArea()
     }
 }
 

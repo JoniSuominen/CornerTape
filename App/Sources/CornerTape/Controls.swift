@@ -33,11 +33,17 @@ struct ControlRow: View {
 
     private var undoButton: some View {
         Button(action: undo) {
-            Image(systemName: ui.undoLabel == "Start over" ? "arrow.counterclockwise" : "arrow.uturn.backward")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .background(.black.opacity(0.6), in: Circle())
+            Group {
+                if ui.startsOver {
+                    DiscText("Start\nover")
+                } else {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: 22, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: 56, height: 56)
+            .background(.black.opacity(0.6), in: Circle())
         }
         .buttonStyle(PressStyle(reduceMotion: reduceMotion))
         .disabled(!ui.canUndo)
@@ -47,12 +53,7 @@ struct ControlRow: View {
 
     private var snapButton: some View {
         Button(action: toggleSnap) {
-            Text(ui.snapOn ? "Snap\non" : "Snap\noff")
-                .font(.caption.bold())
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.5)
-                // The disc does not grow with the text.
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            DiscText(ui.snapOn ? "Snap\non" : "Snap\noff")
                 .foregroundStyle(ui.snapOn ? .black : .white)
                 .frame(width: 56, height: 56)
                 .background(ui.snapOn ? Color.yellow : Color.black.opacity(0.6), in: Circle())
@@ -91,6 +92,22 @@ struct MessageCapsule: View {
             .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
             .padding(.horizontal, Layout.side)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+}
+
+/// Two short words on one of the small discs.
+private struct DiscText: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.caption.bold())
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.5)
+            // The disc does not grow with the text.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
