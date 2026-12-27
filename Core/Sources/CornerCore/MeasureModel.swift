@@ -21,10 +21,32 @@ public enum Feedback: Equatable, Sendable { case snap, place, finish }
 private let markerHold = 0.2
 private let messageDelay = 0.5
 private let doubleTapDistance: Float = 0.01
+private let doubleTapTime = 0.5
 private let sameCornerDistance: Float = 0.03
 private let cornerAwayTime = 2.0
 private let minBuzzGap = 0.4
 private let lengthRest: Float = 0.0008
+
+/// When to explain a missing point, without flickering between reasons.
+private struct BlockedText {
+    private(set) var message: Blocked?
+    private var noPointSince: Double?
+    private var streak: (reason: Blocked, since: Double)?
+
+    /// `reason` is nil while a point is shown.
+    mutating func update(_ reason: Blocked?, at time: Double) {
+        guard let reason else {
+            self = BlockedText()
+            return
+        }
+        let start = noPointSince ?? time
+        noPointSince = start
+        let since = streak.flatMap { $0.reason == reason ? $0.since : nil } ?? time
+        streak = (reason, since)
+        // The first text waits only for the point to be gone; a change waits for a steady reason.
+        if time - (message == nil ? start : since) >= messageDelay { message = reason }
+    }
+}
 
 /// Everything the screen shows about measuring, fed by snap results and taps.
 public struct MeasureModel {
@@ -35,12 +57,13 @@ public struct MeasureModel {
     public private(set) var snapOn = true
     public private(set) var hintDone: Bool
     public private(set) var blockedNow: Blocked?
-    public private(set) var blockedMessage: Blocked?
 
     private var stabilizer = Stabilizer()
     private var lastSteady = 0.0
-    /// The reason there is no point, and since when.
-    private var waiting: (reason: Blocked, since: Double)?
+    private var blockedText = BlockedText()
+    /// Time of the latest `update`, the clock for taps.
+    private var now = 0.0
+    private var finishedAt = 0.0
     private var buzzedCorner: (position: SIMD3<Float>, seen: Double)?
     private var lastBuzz: Double?
     private var lastLive: Float?
@@ -49,6 +72,7 @@ public struct MeasureModel {
         self.hintDone = hintDone
     }
 
+    public var blockedMessage: Blocked? { blockedText.message }
     public var canAdd: Bool { shown != nil }
     public var canUndo: Bool { a != nil }
 
@@ -68,9 +92,10 @@ public struct MeasureModel {
     /// Takes one snap result. `time` is in seconds.
     public mutating func update(_ p: RoomPoint?, blocked: Blocked?, at time: Double) -> Feedback? {
         let previous = shown
+        now = time
         blockedNow = blocked
         updateMarker(stabilizer.add(blocked == nil ? p : nil), at: time)
-        updateMessage(at: time)
+        blockedText.update(shown == nil ? blocked ?? .tracking : nil, at: time)
         return snapFeedback(after: previous?.kind, at: time)
     }
 
@@ -81,13 +106,14 @@ public struct MeasureModel {
         default: break
         }
         guard canAdd else { return nil }
+        if let b, length(p - b) <= doubleTapDistance, now - finishedAt < doubleTapTime { return nil }
         guard let start = a, b == nil else {
             (a, b, finalLength, lastLive) = (p, nil, nil, nil)
             return .place
         }
         let distance = length(p - start)
         guard distance > doubleTapDistance else { return nil }
-        (b, finalLength, hintDone) = (p, distance, true)
+        (b, finalLength, hintDone, finishedAt) = (p, resting(distance), true, now)
         return .finish
     }
 
@@ -103,6 +129,8 @@ public struct MeasureModel {
     public mutating func clear() {
         (a, b, finalLength, lastLive) = (nil, nil, nil, nil)
         forgetMarker()
+        blockedNow = nil
+        blockedText = BlockedText()
     }
 
     public mutating func toggleSnap() {
@@ -123,10 +151,15 @@ public struct MeasureModel {
             lastLive = nil
             return nil
         }
-        let now = length(p - a)
-        if let lastLive, abs(now - lastLive) < lengthRest { return lastLive }
-        lastLive = now
-        return now
+        let live = resting(length(p - a))
+        lastLive = live
+        return live
+    }
+
+    /// The length already on screen while `raw` is too close to it to matter.
+    private func resting(_ raw: Float) -> Float {
+        guard let lastLive, abs(raw - lastLive) < lengthRest else { return raw }
+        return lastLive
     }
 
     private mutating func forgetMarker() {
@@ -143,27 +176,17 @@ public struct MeasureModel {
         }
     }
 
-    private mutating func updateMessage(at time: Double) {
-        guard shown == nil else {
-            waiting = nil
-            blockedMessage = nil
-            return
-        }
-        let reason = blockedNow ?? .tracking
-        let since = waiting.flatMap { $0.reason == reason ? $0.since : nil } ?? time
-        waiting = (reason, since)
-        if time - since >= messageDelay { blockedMessage = reason }
-    }
-
     private mutating func snapFeedback(after previous: SnapKind?, at time: Double) -> Feedback? {
         guard let shown else { return nil }
         let rested = lastBuzz.map { time - $0 >= minBuzzGap } ?? true
         switch shown.kind {
         case .corner:
-            if let corner = buzzedCorner, length(shown.position - corner.position) <= sameCornerDistance {
+            if let corner = buzzedCorner, length(shown.position - corner.position) <= sameCornerDistance,
+               time - corner.seen <= cornerAwayTime {
                 buzzedCorner?.seen = time
-                guard time - corner.seen > cornerAwayTime else { return nil }
+                return nil
             }
+            // `seen` stays old while a buzz has to wait, so it still happens on a later frame.
             guard rested else { return nil }
             buzzedCorner = (shown.position, time)
         case .edge:
