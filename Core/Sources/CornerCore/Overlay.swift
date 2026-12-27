@@ -96,16 +96,41 @@ public struct Projector {
     }
 }
 
+/// Where a length label sits; `t` is its place along the line, nil for the top left.
+public struct LabelSpot: Equatable, Sendable {
+    public var center: SIMD2<Float>
+    public var t: Float?
+
+    public init(center: SIMD2<Float>, t: Float?) {
+        self.center = center
+        self.t = t
+    }
+}
+
+/// Room to spare, per side, before the label leaves the top left for the line.
+private let returnMargin: Float = 12
+
 /// Where to draw a length label: middle of the line first, then along it, inside `safe` and off `obstacles`.
-public func labelCenter(line: (SIMD2<Float>, SIMD2<Float>)?, size: SIMD2<Float>, safe: Box, obstacles: [Box]) -> SIMD2<Float> {
-    let topLeft = safe.min + size / 2
+/// `previous` is where it was last, so that it stays there while it can.
+public func labelSpot(line: (SIMD2<Float>, SIMD2<Float>)?, size: SIMD2<Float>, safe: Box, obstacles: [Box],
+                      previous: LabelSpot? = nil) -> LabelSpot {
+    let topLeft = LabelSpot(center: safe.min + size / 2, t: nil)
     guard let line else { return topLeft }
-    for t: Float in [0.5, 0.4, 0.3, 0.6, 0.2, 0.7, 0.1, 0.8] {
+    let wasTopLeft = previous != nil && previous?.t == nil
+    let needed = wasTopLeft ? size + SIMD2(repeating: 2 * returnMargin) : size
+    var places: [Float] = [0.5, 0.4, 0.3, 0.6, 0.2, 0.7, 0.1, 0.8]
+    if let t = previous?.t { places.insert(t, at: 0) }
+    for t in places {
         let center = line.0 + (line.1 - line.0) * t
-        let box = Box(center: center, size: size)
+        let box = Box(center: center, size: needed)
         if safe.contains(box), !obstacles.contains(where: box.intersects) {
-            return center
+            return LabelSpot(center: center, t: t)
         }
     }
     return topLeft
+}
+
+/// The spot for a label that has not been anywhere yet.
+public func labelCenter(line: (SIMD2<Float>, SIMD2<Float>)?, size: SIMD2<Float>, safe: Box, obstacles: [Box]) -> SIMD2<Float> {
+    labelSpot(line: line, size: size, safe: safe, obstacles: obstacles).center
 }

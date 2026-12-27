@@ -186,7 +186,8 @@ private struct Hough {
 }
 
 /// Weighted total least squares, re-collecting the pixels before every pass.
-/// `members` ends up holding the indices behind the returned line.
+/// `members` ends up holding the indices behind the returned line; after an early stop
+/// it holds the last selection, which was too small to fit.
 private func refit(_ start: Line2, _ pixels: [EdgePixel], members: inout [Int]) -> Line2 {
     var line = start
     for reach in fitReach {

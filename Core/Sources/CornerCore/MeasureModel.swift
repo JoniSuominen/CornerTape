@@ -77,7 +77,6 @@ public struct MeasureModel {
     public var canUndo: Bool { a != nil }
 
     public var message: String? {
-        if b != nil { return blockedMessage == .relocalizing ? blockedMessage?.rawValue : nil }
         if let blockedMessage { return blockedMessage.rawValue }
         return a == nil && shown != nil && !hintDone ? "Aim at a corner, then tap +" : nil
     }
@@ -87,7 +86,10 @@ public struct MeasureModel {
         return b == nil ? "Place second point" : "Start new measurement"
     }
 
-    public var undoLabel: String { a != nil && blockedNow == .relocalizing ? "Start over" : "Undo" }
+    /// Relocalizing can run forever, so undo then drops the whole measurement.
+    public var startsOver: Bool { a != nil && blockedNow == .relocalizing }
+
+    public var undoLabel: String { startsOver ? "Start over" : "Undo" }
 
     /// Takes one snap result. `time` is in seconds.
     public mutating func update(_ p: RoomPoint?, blocked: Blocked?, at time: Double) -> Feedback? {

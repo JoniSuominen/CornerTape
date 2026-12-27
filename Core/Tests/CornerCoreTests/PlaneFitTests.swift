@@ -26,6 +26,13 @@ import Testing
         let patch = shoot([ground, wall], floorAndWall, at: V3(0, 0, -1)).depth
         #expect(fitPlanes(patch).map(\.inliers) == fitPlanes(patch).map(\.inliers))
     }
+    @Test func neighboursOfAMissingDepthAreNotUsable() {
+        var depth = [Float](repeating: 1, count: 100)
+        depth[55] = .nan
+        let usable = DepthPatch(width: 10, height: 10, depth: depth, confidence: .init(repeating: 2, count: 100), k: k).usable()
+        #expect([54, 56, 45, 65].allSatisfy { !usable[$0] })
+        #expect(usable[53] && usable[35])
+    }
     @Test func cliffPixelsAreNotUsable() {
         var depth = [Float](repeating: 1, count: 100)
         for i in 0..<100 where i % 10 >= 5 { depth[i] = 3 }

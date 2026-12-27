@@ -76,7 +76,10 @@ import Testing
         _ = m.add(at: V3(1, 0, 0))
         hold(&m, nil, blocked: .surface, from: 1)
         hold(&m, nil, blocked: .surface, from: 1.5)
-        #expect(m.message == nil)
+        #expect(m.message == "Can't read this surface")
+        var readable = m
+        hold(&readable, point(.corner, x: 0), from: 2)
+        #expect(readable.message == nil && readable.finalLength == 1)
         hold(&m, nil, blocked: .relocalizing, from: 2)
         hold(&m, nil, blocked: .relocalizing, from: 2.5)
         #expect(m.message == "Aim where you measured before" && m.undoLabel == "Start over")
@@ -84,6 +87,19 @@ import Testing
         #expect(m.a == V3(0.1, 0, 0) && m.finalLength == 1)
         m.clear()
         #expect(!m.canUndo && m.finalLength == nil && m.undoLabel == "Undo")
+    }
+    @Test func startsOverOnlyWhileRelocalizingWithAPoint() {
+        var m = MeasureModel()
+        hold(&m, point(.corner, x: 0), from: 0)
+        _ = m.update(nil, blocked: .relocalizing, at: 0.5)
+        #expect(!m.startsOver)
+        hold(&m, point(.corner, x: 0), from: 1)
+        _ = m.add(at: .zero)
+        #expect(!m.startsOver)
+        _ = m.update(nil, blocked: .relocalizing, at: 1.5)
+        #expect(m.startsOver)
+        m.clear()
+        #expect(!m.startsOver)
     }
     @Test func snapToggleForgetsThePoint() {
         var m = MeasureModel()

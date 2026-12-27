@@ -56,7 +56,8 @@ extension DepthPatch {
     private func isCliff(_ i: Int, step: Int, position: Int, count: Int, limit: Float) -> Bool {
         let before = position > 0 ? 1 : 0, after = position < count - 1 ? 1 : 0
         let difference = abs(depth[i + after * step] - depth[i - before * step])
-        return difference / Float(before + after) > limit
+        // Written this way round so that a NaN neighbour counts as a cliff.
+        return !(difference / Float(before + after) <= limit)
     }
 }
 
